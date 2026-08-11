@@ -1,0 +1,28 @@
+# TLS automatico via Let's Encrypt. Richiede che ctsub.example.com risolva
+# verso questo host e che le porte 80/443 siano raggiungibili da internet.
+ctsub.example.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy ctsub:8777 {
+		# le scansioni possono durare oltre un minuto
+		transport http {
+			response_header_timeout 300s
+			read_timeout 300s
+		}
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+	}
+}

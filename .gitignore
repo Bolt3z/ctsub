@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+*.json
+*.csv
+!/.env.example
+
+# Contiene la topologia dell'infrastruttura (IP interni, bastion, security
+# group): non va in un repo pubblico. Rimuovi questa riga solo se il repo
+# resta privato.
+DEPLOY.md

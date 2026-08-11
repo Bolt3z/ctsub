@@ -1,0 +1,43 @@
+services:
+  ctsub:
+    build: .
+    image: ctsub:local
+    container_name: ctsub
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "8777"
+    networks: [web]
+    # nessuna porta pubblicata: si raggiunge solo attraverso caddy
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ctsub-caddy
+    restart: unless-stopped
+    depends_on: [ctsub]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [web]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  web:
+
+volumes:
+  caddy_data:
+  caddy_config:
