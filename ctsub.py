@@ -261,26 +261,35 @@ def src_wayback(c: httpx.Client, d: str) -> set[str]:
     return clean_hosts([row[0] for row in rows[1:] if row], d)
 
 
-def src_crtsh_pg(_: httpx.Client, d: str) -> set[str]:
-    """Postgres pubblico di crt.sh - a volte risponde quando il web e' in 502."""
+def src_crtsh_pg(_: httpx.Client, d: str, timeout: int = 150) -> set[str]:
+    """Postgres pubblico di crt.sh: gli stessi dati CT del sito, e spesso su
+    quando il web e' in 502. Richiede il client psql."""
     if not shutil.which("psql"):
-        raise RuntimeError("psql non installato")
-    query = (
+        raise RuntimeError("psql non installato (pacchetto postgresql-client)")
+
+    # :'var' fa fare a psql il quoting: nessuna interpolazione a mano.
+    sql = (
+        f"SET statement_timeout = {timeout * 1000}; "
         "SELECT DISTINCT lower(ci.NAME_VALUE) FROM certificate_and_identities ci "
-        "WHERE plainto_tsquery('certwatch', %s) @@ identities(ci.CERTIFICATE) "
-        "AND ci.NAME_VALUE ILIKE %s;"
+        "WHERE plainto_tsquery('certwatch', :'dom') @@ identities(ci.CERTIFICATE) "
+        "AND ci.NAME_VALUE ILIKE :'pat';"
     )
-    # psql non ha bind params da CLI: interpoliamo con quoting letterale sicuro
-    lit = d.replace("'", "''")
-    sql = query.replace("%s", f"'{lit}'", 1).replace("%s", f"'%.{lit}'", 1)
     env = {**os.environ, "PGCONNECT_TIMEOUT": "15", "PGPASSWORD": ""}
-    proc = subprocess.run(
-        ["psql", "-h", "crt.sh", "-p", "5432", "-U", "guest",
-         "-d", "certwatch", "-t", "-A", "-c", sql],
-        capture_output=True, text=True, timeout=120, env=env,
-    )
+    try:
+        # La query va su stdin, non con -c: psql interpola :'var' solo leggendo
+        # da stdin o da file, e con -c passerebbe la stringa cosi' com'e'.
+        proc = subprocess.run(
+            ["psql", "-h", "crt.sh", "-p", "5432", "-U", "guest", "-d", "certwatch",
+             "-t", "-A", "--no-psqlrc", "-v", "ON_ERROR_STOP=1",
+             "-v", f"dom={d}", "-v", f"pat=%.{d}"],
+            input=sql, capture_output=True, text=True,
+            timeout=timeout + 30, env=env,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"nessuna risposta entro {timeout + 30}s") from None
     if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or "psql failed").strip().splitlines()[0][:140])
+        err = (proc.stderr or "psql failed").strip().splitlines()
+        raise RuntimeError(clip_error(err[0] if err else "psql failed"))
     return clean_hosts(proc.stdout.splitlines(), d)
 
 
@@ -379,12 +388,12 @@ class Source:
 
 
 SOURCES: list[Source] = [
-    Source("crtsh", src_crtsh, ct_data=True, note="crt.sh (spesso down)"),
+    Source("crtsh", src_crtsh, ct_data=True, note="crt.sh via web (spesso 502)"),
+    Source("crtsh-pg", src_crtsh_pg, ct_data=True,
+           note="crt.sh via Postgres: stessi dati, molto piu' affidabile"),
     Source("certspotter", src_certspotter, ct_data=True, note="SSLMate, CT log"),
     Source("merklemap", src_merklemap, env_key="MERKLEMAP_API_KEY", ct_data=True,
-           note="indice CT completo"),
-    Source("crtsh-pg", src_crtsh_pg, ct_data=True, default_on=False,
-           note="Postgres crt.sh, --all per attivarla"),
+           note="indice CT completo, a pagamento"),
     Source("hackertarget", src_hackertarget, note="DNS host search"),
     Source("anubis", src_anubis, note="anubisdb.com"),
     Source("subdomain-center", src_subdomain_center),

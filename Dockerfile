@@ -1,6 +1,11 @@
 FROM python:3.13-slim
 
-RUN pip install --no-cache-dir httpx==0.28.1 dnspython==2.7.0 \
+# postgresql-client serve alla sorgente crtsh-pg, che interroga il Postgres
+# pubblico di crt.sh (piu' affidabile del suo frontend web).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir httpx==0.28.1 dnspython==2.7.0 \
  && useradd --create-home --uid 10001 ctsub
 
 WORKDIR /app

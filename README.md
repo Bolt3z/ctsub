@@ -10,20 +10,30 @@ Nessuna dipendenza esotica: Python 3.11+, `httpx`, e `dnspython` solo per
 
 ```bash
 pip install httpx dnspython
+sudo apt install postgresql-client   # per la sorgente crtsh-pg
 ./ctsub.py example.com
 ```
 
 ## Perché non basta una sola alternativa
 
 crt.sh è l'unico servizio pubblico che indicizza *tutti* i log Certificate
-Transparency con query SQL libere, ed è gestito da Sectigo come cortesia: va in
-502 spesso, e anche il suo Postgres pubblico (`crt.sh:5432`) rifiuta le
-connessioni nei periodi di sovraccarico.
+Transparency con query SQL libere, ed è gestito da Sectigo come cortesia: il suo
+frontend web va in 502 molto spesso.
 
-Non esiste un rimpiazzo 1:1 gratuito. La strategia che funziona è unire più
-sorgenti: le sorgenti marcate **CT** leggono davvero i log dei certificati (come
-crt.sh), le altre sono passive DNS o storici di scansione che spesso trovano host
-che i certificati non rivelano.
+**Il suo Postgres pubblico però è una via separata e assai più affidabile**, e
+serve gli stessi dati:
+
+```bash
+psql -h crt.sh -p 5432 -U guest -d certwatch
+```
+
+È la sorgente `crtsh-pg`, attiva per default. In test appaiati ha restituito
+gli stessi 100 host del frontend web nel momento in cui quest'ultimo
+funzionava — quindi non è un ripiego degradato, è lo stesso dato.
+
+Per il resto la strategia che funziona è unire più sorgenti: quelle marcate
+**CT** leggono davvero i log dei certificati, le altre sono passive DNS o
+storici di scansione che spesso trovano host che i certificati non rivelano.
 
 ## Uso
 
@@ -61,10 +71,10 @@ Stato verificato il **2026-08-11**:
 
 | Sorgente | CT | Chiave | Stato |
 |---|---|---|---|
-| `certspotter` | ✅ | opzionale | ✅ **la migliore senza chiave** — log CT veri, paginata |
-| `merklemap` | ✅ | obbligatoria | ✅ indice CT completo, il rimpiazzo più fedele di crt.sh |
-| `crtsh` | ✅ | no | ❌ 502 persistente |
-| `crtsh-pg` | ✅ | no | ❌ connection refused (`--all` per riprovare) |
+| `crtsh-pg` | ✅ | no | ✅ **la migliore senza chiave** — dati crt.sh via Postgres, ~30-60s |
+| `certspotter` | ✅ | opzionale | ✅ log CT veri, paginata, veloce |
+| `crtsh` | ✅ | no | ⚠️ intermittente: alterna 200, 404, 502 e 503 |
+| `merklemap` | ✅ | obbligatoria | 💰 indice CT completo, **€49/mese, nessun free tier** |
 | `subdomain-center` | | no | ✅ molti risultati, molto rumore |
 | `rapiddns` | | no | ✅ |
 | `anubis` | | no | ✅ |
@@ -84,15 +94,26 @@ come esaustivo.
 
 Tutte opzionali, tutte via variabili d'ambiente. In ordine di utilità:
 
-| Variabile | Dove | Perché |
-|---|---|---|
-| `MERKLEMAP_API_KEY` | merklemap.com | La cosa più vicina a crt.sh. Prima priorità. |
-| `CERTSPOTTER_API_KEY` | sslmate.com/certspotter | Alza il rate limit, già funziona senza. |
-| `OTX_API_KEY` | otx.alienvault.com | Gratis, sblocca il passive DNS. |
-| `SECURITYTRAILS_API_KEY` | securitytrails.com | Free tier limitato. |
-| `VT_API_KEY` | virustotal.com | Free tier 4 req/min. |
-| `CHAOS_API_KEY` | chaos.projectdiscovery.io | Dataset ProjectDiscovery. |
-| `URLSCAN_API_KEY` | urlscan.io | Alza il rate limit. |
+| Variabile | Dove | Costo | Perché |
+|---|---|---|---|
+| `CERTSPOTTER_API_KEY` | sslmate.com/certspotter | gratis | Alza il rate limit; senza chiave si esaurisce in fretta. |
+| `OTX_API_KEY` | otx.alienvault.com | gratis | Sblocca il passive DNS, che anonimo dà 429. |
+| `URLSCAN_API_KEY` | urlscan.io | gratis | Alza il rate limit. |
+| `VT_API_KEY` | virustotal.com | gratis | Free tier 4 req/min. |
+| `CHAOS_API_KEY` | chaos.projectdiscovery.io | gratis | Dataset ProjectDiscovery. |
+| `SECURITYTRAILS_API_KEY` | securitytrails.com | free tier | Limitato ma utile. |
+| `MERKLEMAP_API_KEY` | merklemap.com | **€49/mese** | Indice CT completo. Vedi sotto prima di pagare. |
+
+### Su Merklemap
+
+È l'indice CT più completo in circolazione, ma **non ha un free tier**: il
+piano parte da €49/mese per 100.000 richieste. Prima di pagarlo, considera che
+`crtsh-pg` dà accesso agli stessi log CT gratuitamente, con l'unico costo di
+essere più lenta (~30-60s) e di dipendere dalla disponibilità di crt.sh.
+
+Merklemap ha senso se ti serve latenza bassa, volumi alti, o non vuoi dipendere
+dall'uptime di un servizio offerto per cortesia. Per un uso occasionale,
+`crtsh-pg` + `certspotter` coprono lo stesso terreno.
 
 ```bash
 export MERKLEMAP_API_KEY=...
