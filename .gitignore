@@ -9,3 +9,6 @@ __pycache__/
 # group): non va in un repo pubblico. Rimuovi questa riga solo se il repo
 # resta privato.
 DEPLOY.md
+
+# assistant scratch
+.claude/
